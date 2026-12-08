@@ -591,6 +591,17 @@
         } catch (e) {}
       }
       function sndGrab() { tone(480, 660, 0.09, 0.12, "sine"); }
+      function sndPakoon() {
+        // ラケットがボールを叩く「パコーン！」（すべて合成音）。
+        // 破裂音の「パッ」、ボールが潰れる「コツン」、胴鳴りの「コーン」、
+        // ガットのかすかなきらめきを重ねて、気持ちよく弾ける打球音にする。
+        if (!soundOn || !audioCtx) return;
+        noiseHit(0.07, 0.5, "bandpass", 2500, 800, 1.1, 0);
+        tone(420, 130, 0.09, 0.30, "triangle");
+        tone(185, 52, 0.24, 0.55, "sine");
+        tone(2900, 2350, 0.06, 0.06, "sine", 0.012);
+        tone(3650, 3050, 0.05, 0.04, "sine", 0.022);
+      }
       function sndRelease() { tone(420, 300, 0.08, 0.07, "sine"); }
       function sndTick() { tone(920, 920, 0.05, 0.06, "sine"); }
       function sndPiku() {
@@ -2206,6 +2217,21 @@
         if (scrollLocked) e.preventDefault();
       }, { passive: false });
 
+      // ===== 起動音「パコーン！」 =====
+      // ブラウザはユーザーの操作前に音を出せないので、アプリを立ち上げて
+      // 最初に画面を触った瞬間を「起動」とみなし、ラケットでボールを叩く
+      // 音を鳴らす。音の仕組みが目覚めた合図になり、最初のプレイで音が
+      // 出ない問題にもすぐ気づける。一度だけ鳴る。
+      var launchAt = 0;
+      function playLaunchSound() {
+        if (launchAt > 0) return;
+        launchAt = performance.now();
+        ensureAudio();
+        whenAudioReady(sndPakoon);
+      }
+      document.addEventListener("pointerdown", playLaunchSound, true);
+      document.addEventListener("keydown", playLaunchSound, true);
+
       // ===== 入力 =====
       function toWorld(e) {
         var rect = canvas.getBoundingClientRect();
@@ -2250,9 +2276,17 @@
           msgEl.textContent = "Holding it again. Move gently...";
         }
         // 最初のプレイでは、音の起動が完了してから鳴らす（初回だけ無音になる対策）
+        var firstTapEver = launchAt > 0 && performance.now() - launchAt < 120;
         whenAudioReady(function () {
-          if (starting) sndPlayVoice(); // 指をのせた瞬間、そのコートの声で「プレイ！」
-          sndGrab();
+          if (starting) {
+            if (firstTapEver) {
+              // 起動音のパコーン！を先に聞かせてから、少し遅れて「プレイ！」
+              setTimeout(sndPlayVoice, 430);
+            } else {
+              sndPlayVoice(); // 指をのせた瞬間、そのコートの声で「プレイ！」
+            }
+          }
+          if (!firstTapEver) sndGrab(); // 初回はパコーン！がタップの手応えを兼ねる
         });
       });
       canvas.addEventListener("pointermove", function (e) {
