@@ -5,14 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
-    <title>Tennis Ball Balance</title>
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="STACKING CHALLENGE">
-<meta name="theme-color" content="#1e4392">
+    <title>Tennis Ball Balance</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet" />
@@ -467,7 +464,7 @@
 
       // ===== 接点の光（バランスが合うほど生まれる輝き） =====
       var glowLevel = 0;         // 平滑化した光の強さ 0..1
-      var glowHeat = 0;          // 平滑化した「中心への近さ」0..1（光の色を決める：遠い=赤 → 中心=金）
+      var glowHeat = 0;          // 平滑化した「中心への近さ」0..1（コート色の光の明るさ・鮮やかさを決める）
       var contactPt = { x: 0, y: 0, closeness: 0, touching: false, off: 999, dx: 0, dz: 0 };
       var glowParticles = [];    // 接点から立ちのぼる光の粒
       var burstParticles = [];   // 成功バーストの粒
@@ -556,6 +553,29 @@
         tone(1568, 2349, 0.16, 0.13, "triangle");
         tone(2093, 3136, 0.22, 0.09, "sine", 0.03);
         tone(1047, 1568, 0.10, 0.06, "sine");
+      }
+      function sndGlowShine() {
+        // 光が出る瞬間の音はコートごとに変える（色と合わせて、音でもコートの違いを楽しめるように）
+        if (!soundOn || !audioCtx) return;
+        if (courtIndex === 0) {
+          // 芝：あたたかいベルのきらめき。牧歌的なチャイムが陽だまりのように重なる
+          tone(1319, 1319, 0.34, 0.10, "triangle");
+          tone(1568, 1568, 0.38, 0.09, "triangle", 0.05);
+          tone(2093, 2093, 0.52, 0.08, "sine", 0.11);
+          tone(659, 659, 0.30, 0.05, "sine", 0.02);
+        } else if (courtIndex === 1) {
+          // クレー：丸くやわらかいきらめき。低めの丸い音に、土がかすかに擦れる音を添える
+          tone(784, 880, 0.42, 0.10, "sine");
+          tone(1175, 1319, 0.48, 0.07, "sine", 0.07);
+          tone(392, 392, 0.36, 0.05, "triangle", 0.01);
+          noiseHit(0.22, 0.05, "lowpass", 700, 300, 0.7, 0);
+        } else {
+          // ハード：氷のように澄んだ電子的なきらめき。高く鋭く伸びて消える
+          tone(1568, 3136, 0.22, 0.09, "sine");
+          tone(2093, 4186, 0.30, 0.06, "sine", 0.04);
+          tone(2637, 2637, 0.42, 0.07, "triangle", 0.09);
+          noiseHit(0.18, 0.06, "highpass", 4200, 7000, 0.8, 0.02);
+        }
       }
       // ===== 観客と斬撃音（すべてWebAudio合成。録音ファイルは使わない） =====
       var noiseBuf = null;
@@ -777,10 +797,18 @@
         sndCrowdCheer(false); // 斬撃音に合わせて観客の歓声
       }
       function sndClear() {
-        var notes = [523, 659, 784, 1047];
-        for (var i = 0; i < notes.length; i++) tone(notes[i], notes[i], 0.22, 0.14, "triangle", i * 0.11);
-        // 成功バーストに合わせたきらめき
-        var hi = [1568, 2093, 2637];
+        // 成功のきらめきもコートごとに変える：芝はあたたかい長調、クレーは低く丸く、ハードは高く澄んで
+        var sets = [
+          [523, 659, 784, 1047],
+          [440, 554, 659, 880],
+          [659, 831, 988, 1319]
+        ];
+        var notes = sets[courtIndex] || sets[0];
+        var wave = courtIndex === 1 ? "sine" : "triangle";
+        for (var i = 0; i < notes.length; i++) tone(notes[i], notes[i], 0.22, 0.14, wave, i * 0.11);
+        // 成功バーストに合わせたきらめき（いちばん高い音の倍音でそろえる）
+        var top = notes[3];
+        var hi = [Math.round(top * 1.5), top * 2, Math.round(top * 2.5)];
         for (var j = 0; j < hi.length; j++) tone(hi[j], hi[j] * 1.01, 0.3, 0.07, "sine", 0.35 + j * 0.09);
       }
 
@@ -1108,7 +1136,7 @@
             });
           }
         }
-        if (state === "playing") { resumeAudio(); sndSlashRandom(); }
+        if (state === "playing") { resumeAudio(); sndGlowShine(); }
         if (state === "playing") { sndCrowdOooh(true); } // 乗った瞬間は声と効果音だけ（金テープは成功のときだけ降らせる）
         try { if (navigator.vibrate) navigator.vibrate(14); } catch (e) {}
       }
@@ -1136,7 +1164,7 @@
         } else { drawPiku.x = 0; drawPiku.y = 0; drawPiku.s = centerPulse; }
         var charge = Math.min(1, stillTime / NEED_STILL);
         glowHeat += ((contactPt.touching ? contactPt.closeness : 0) - glowHeat) * Math.min(1, dt * 7);
-        // メリハリ：ずれている間は赤くごく弱く、中心に近づくほど急激に強く放たれる
+        // メリハリ：ずれている間はコート色のくすんだ色でごく弱く、中心に近づくほど急激に強く放たれる
         var target = contactPt.touching ? (0.34 + 1.0 * Math.pow(contactPt.closeness, 1.25)) * (0.45 + 0.55 * charge) : 0;
         if (grabbed) target *= 0.85; // つかんでいる間も光ははっきり見せる
         if (state === "clear") target = 1;
@@ -1705,15 +1733,28 @@
         g.restore();
       }
 
-      // 光の色：中心から離れている間は赤、近づくにつれてオレンジ→金へ
+      // 光の色はコートごとに変える：芝＝黄色、クレー＝白、ハード＝青白。
+      // 中心から離れている間はその色のくすんだ色で弱く光り、
+      // 中心に近づくほど鮮やかに、真中心では白く明るく輝く。
+      var GLOW_STOPS = [
+        // 芝：くすんだ山吹色 → 鮮やかな黄色 → レモン色に白んだ輝き
+        [[172, 134, 24], [255, 206, 22], [255, 246, 176]],
+        // クレー：土色がかった灰色 → 温かみのある白 → 純白
+        [[178, 158, 136], [240, 233, 222], [255, 255, 255]],
+        // ハード：深い青 → 明るい空色 → 氷のような青白
+        [[58, 104, 188], [148, 196, 255], [234, 245, 255]]
+      ];
       function heatColor(t) {
         t = Math.max(0, Math.min(1, t));
-        if (t < 0.5) {
-          var u = t / 0.5;
-          return [255, Math.round(64 + (150 - 64) * u), Math.round(38 + (30 - 38) * u)];
-        }
-        var v = (t - 0.5) / 0.5;
-        return [255, Math.round(150 + (226 - 150) * v), Math.round(30 + (140 - 30) * v)];
+        var stops = GLOW_STOPS[courtIndex] || GLOW_STOPS[0];
+        var a, b, u;
+        if (t < 0.5) { a = stops[0]; b = stops[1]; u = t / 0.5; }
+        else { a = stops[1]; b = stops[2]; u = (t - 0.5) / 0.5; }
+        return [
+          Math.round(a[0] + (b[0] - a[0]) * u),
+          Math.round(a[1] + (b[1] - a[1]) * u),
+          Math.round(a[2] + (b[2] - a[2]) * u)
+        ];
       }
       function rgbaC(c, a) { return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")"; }
       function mixWhite(c, f) {
@@ -1796,18 +1837,19 @@
           }
           g.restore();
         }
-        // 成功バースト：広がる光の輪と放射する粒（最大のエフェクト）
+        // 成功バースト：広がる光の輪と放射する粒（最大のエフェクト）。色はコートの光の色
         if (burstStart >= 0) {
           var bt = (now - burstStart) / 1000;
           if (bt >= 0 && bt < 1.7) {
+            var bCol = heatColor(1);
             g.save();
             g.globalCompositeOperation = "lighter";
             // 一瞬の閃光
             var flashA = Math.max(0, 0.5 * (1 - bt / 0.55));
             if (flashA > 0.01) {
               var fg = g.createRadialGradient(contactPt.x, contactPt.y, 0, contactPt.x, contactPt.y, 240);
-              fg.addColorStop(0, "rgba(255,252,230," + flashA + ")");
-              fg.addColorStop(1, "rgba(255,210,80,0)");
+              fg.addColorStop(0, rgbaC(mixWhite(bCol, 0.85), flashA));
+              fg.addColorStop(1, rgbaC(bCol, 0));
               g.fillStyle = fg;
               g.fillRect(0, 0, W, H);
             }
@@ -1818,7 +1860,7 @@
               var rr = 18 + rt * 300;
               var ra = Math.max(0, 0.85 * (1 - rt / 1.25));
               if (ra <= 0.01) continue;
-              g.strokeStyle = "rgba(255,228,140," + ra + ")";
+              g.strokeStyle = rgbaC(mixWhite(bCol, 0.35), ra);
               g.lineWidth = 5 * (1 - rt / 1.25) + 1;
               g.beginPath(); g.arc(contactPt.x, contactPt.y, rr, 0, Math.PI * 2); g.stroke();
             }
@@ -1826,7 +1868,7 @@
             for (i = 0; i < burstParticles.length; i++) {
               p = burstParticles[i];
               var blf = Math.max(0, p.life / p.maxLife);
-              g.fillStyle = "rgba(255,236,160," + (0.9 * blf) + ")";
+              g.fillStyle = rgbaC(mixWhite(bCol, 0.45), 0.9 * blf);
               g.beginPath(); g.arc(p.x, p.y, p.size * (0.4 + 0.6 * blf), 0, Math.PI * 2); g.fill();
             }
             g.restore();
@@ -1841,20 +1883,21 @@
           var fDur = reduceMotion ? 0.3 : 0.55;
           if (ft >= 0 && ft < fDur) {
             var fk = 1 - ft / fDur; // 1→0へ減衰
+            var fCol = heatColor(1), fMid = heatColor(0.5); // 閃光もコートの光の色で
             g.save();
             g.globalCompositeOperation = "lighter";
-            // 閃光本体：画面に広がる白金のまぶしい光
+            // 閃光本体：画面に広がるまぶしい光
             var fRad = 90 + ft * 620;
             var fg2 = g.createRadialGradient(contactPt.x, contactPt.y, 0, contactPt.x, contactPt.y, fRad);
-            fg2.addColorStop(0, "rgba(255,255,246," + (0.95 * fk) + ")");
-            fg2.addColorStop(0.25, "rgba(255,240,170," + (0.75 * fk) + ")");
-            fg2.addColorStop(0.6, "rgba(255,205,80," + (0.30 * fk) + ")");
-            fg2.addColorStop(1, "rgba(255,190,60,0)");
+            fg2.addColorStop(0, rgbaC(mixWhite(fCol, 0.9), 0.95 * fk));
+            fg2.addColorStop(0.25, rgbaC(mixWhite(fCol, 0.55), 0.75 * fk));
+            fg2.addColorStop(0.6, rgbaC(fMid, 0.30 * fk));
+            fg2.addColorStop(1, rgbaC(fMid, 0));
             g.fillStyle = fg2;
             g.beginPath(); g.arc(contactPt.x, contactPt.y, fRad, 0, Math.PI * 2); g.fill();
             if (!reduceMotion) {
               // 鋭い十字＋斜めの光条（星のきらめき）
-              g.strokeStyle = "rgba(255,252,230," + (0.9 * fk) + ")";
+              g.strokeStyle = rgbaC(mixWhite(fCol, 0.8), 0.9 * fk);
               g.lineCap = "round";
               for (i = 0; i < 8; i++) {
                 var fa = (Math.PI / 4) * i + 0.35;
@@ -1866,7 +1909,7 @@
                 g.stroke();
               }
               // 広がる輪
-              g.strokeStyle = "rgba(255,236,160," + (0.85 * fk) + ")";
+              g.strokeStyle = rgbaC(mixWhite(fCol, 0.4), 0.85 * fk);
               g.lineWidth = 5 * fk + 1;
               g.beginPath(); g.arc(contactPt.x, contactPt.y, 14 + ft * 430, 0, Math.PI * 2); g.stroke();
             }
