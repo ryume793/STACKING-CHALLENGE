@@ -481,12 +481,42 @@
 
       // ===== サウンド（WebAudio合成） =====
       var audioCtx = null, soundOn = true, lastBounceAt = 0;
+      var audioReadyPromise = null;
       function ensureAudio() {
         if (!audioCtx) {
           try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
         }
-        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
-        ensureMurmur();
+        if (audioCtx) {
+          if (audioCtx.state !== "running") {
+            // 起動（resume）は非同期で、完了する前に鳴らした音は消えてしまう。
+            // 完了を待てるよう Promise を保持し、あわせて無音バッファを流して
+            // ブラウザの自動再生ブロック解除を確実にする。
+            try {
+              var rp = audioCtx.resume();
+              audioReadyPromise = (rp && typeof rp.then === "function") ? rp : Promise.resolve();
+            } catch (e) { audioReadyPromise = Promise.resolve(); }
+            try {
+              var ub = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+              var us = audioCtx.createBufferSource();
+              us.buffer = ub; us.connect(audioCtx.destination); us.start(0);
+            } catch (e) {}
+          } else {
+            audioReadyPromise = Promise.resolve();
+          }
+          ensureMurmur();
+        }
+        primeVoices();
+        return audioReadyPromise || Promise.resolve();
+      }
+      // 音の起動が確実に終わってから fn を実行する（最初のプレイだけ音が出ない対策）。
+      // 起動済みなら即実行し、起動待ちでも長く待たせないよう上限を設ける。
+      function whenAudioReady(fn) {
+        if (!audioCtx || audioCtx.state === "running") { fn(); return; }
+        var done = false;
+        function run() { if (!done) { done = true; fn(); } }
+        var p = audioReadyPromise || Promise.resolve();
+        if (p && typeof p.then === "function") p.then(run, run);
+        setTimeout(run, 450);
       }
       function resumeAudio() {
         // 録音ボイス（MP3）の再生でブラウザがWebAudioを止めてしまうことがある。
@@ -527,6 +557,25 @@
           playVoices.push(au);
         }
       })();
+      var voicesPrimed = false;
+      function primeVoices() {
+        // 最初のタップのうちに、録音ボイスの読み込み開始と再生ロック解除を済ませておく。
+        // モバイルでは preload が効かず、初回の再生が読み込みに間に合わず
+        // 失敗することがあるため、ミュートで一瞬だけ再生してすぐ止める。
+        if (voicesPrimed) return;
+        voicesPrimed = true;
+        for (var pi2 = 0; pi2 < playVoices.length; pi2++) {
+          (function (au) {
+            try {
+              au.muted = true;
+              var pr = au.play();
+              if (pr && pr.catch) pr.catch(function () {});
+              au.pause();
+              au.currentTime = 0;
+            } catch (e) {}
+          })(playVoices[pi2]);
+        }
+      }
       function sndPlayVoice() {
         // スタート時に指をのせた瞬間、そのコートの声で「プレイ！」
         if (!soundOn) return;
@@ -535,6 +584,7 @@
         try {
           au.pause();
           au.currentTime = 0;
+          au.muted = false; // primeVoices のミュートを必ず解除してから鳴らす
           au.onended = function () { resumeAudio(); }; // ボイスが終わったら合成音声を再開（歓声・効果音が消える対策）
           var pr = au.play();
           if (pr && pr.catch) pr.catch(function () {});
@@ -2190,16 +2240,20 @@
         grabLocal.x = local.x; grabLocal.y = local.y;
         grabStart.py = p.y;
         grabStart.z = target.z;
-        if (state === "ready") {
+        var starting = state === "ready";
+        if (starting) {
           state = "playing";
           startTime = performance.now();
           elapsed = 0;
-          sndPlayVoice(); // 指をのせた瞬間、そのコートの声で「プレイ！」
           msgEl.textContent = "Go! Slide left/right to move, up/down for depth. The brighter the glow, the better the balance.";
         } else {
           msgEl.textContent = "Holding it again. Move gently...";
         }
-        sndGrab();
+        // 最初のプレイでは、音の起動が完了してから鳴らす（初回だけ無音になる対策）
+        whenAudioReady(function () {
+          if (starting) sndPlayVoice(); // 指をのせた瞬間、そのコートの声で「プレイ！」
+          sndGrab();
+        });
       });
       canvas.addEventListener("pointermove", function (e) {
         if (!grabbed) return;
@@ -2242,7 +2296,7 @@
           best = bests[courtIndex];
           refreshBestUI();
           for (var k = 0; k < courtBtns.length; k++) courtBtns[k].setAttribute("aria-pressed", k === courtIndex ? "true" : "false");
-          ensureAudio(); sndGrab();
+          ensureAudio(); whenAudioReady(sndGrab);
           if (state === "ready") msgEl.textContent = courtNames[courtIndex] + " court. Put your finger on the dotted mark on the top ball.";
         });
       }
@@ -2251,7 +2305,7 @@
         soundOn = !soundOn;
         soundBtn.textContent = soundOn ? "SOUND: ON" : "SOUND: OFF";
         soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
-        if (soundOn) { ensureAudio(); sndGrab(); }
+        if (soundOn) { ensureAudio(); whenAudioReady(sndGrab); }
       });
 
       // ===== みんなのプレイ回数（共通カウンタ） =====
