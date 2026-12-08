@@ -398,9 +398,9 @@
       </section>
 
       <div class="court-row" role="group" aria-label="Choose a court">
-        <button type="button" class="court-btn" data-court="0" aria-pressed="true">GRASS</button>
-        <button type="button" class="court-btn" data-court="1" aria-pressed="false">CLAY</button>
-        <button type="button" class="court-btn" data-court="2" aria-pressed="false">HARD</button>
+        <button type="button" class="court-btn" data-court="0" aria-pressed="true">GRASS<small>STABLE ZONE ±5px</small></button>
+        <button type="button" class="court-btn" data-court="1" aria-pressed="false">CLAY<small>STABLE ZONE ±4px</small></button>
+        <button type="button" class="court-btn" data-court="2" aria-pressed="false">HARD<small>STABLE ZONE ±3px</small></button>
       </div>
 
       <div class="stage">
@@ -456,6 +456,10 @@
       var STILL_SPEED = 13;       // 静止とみなす速さ px/s（ゆっくり転がり始めたら静止とはみなさない）
       var STILL_SPIN = 0.4;       // 静止とみなす回転 rad/s
       var NEED_STILL = 3.0;       // 成功に必要な静止秒数
+      // コートごとの安定範囲（真中心からのずれ px）：芝は広く乗りやすい、
+      // クレーはやや狭く、ハードは一番狭く難しい
+      var COURT_CUP = [5, 4, 3];
+      function stableCup() { return COURT_CUP[courtIndex] || COURT_CUP[0]; }
       // 奥行き z（+が手前）。画面では下方向のずれと大きさで表す
       var DEPTH_Y = 0.55;         // z → 画面Yへの換算（中心への接近・離反を強く感じるよう拡大）
       var DEPTH_SCALE = 0.0019;   // z → 大きさへの換算（奥は小さく・手前は大きく）
@@ -548,7 +552,7 @@
       var glowParticles = [];    // 接点から立ちのぼる光の粒
       var burstParticles = [];   // 成功バーストの粒
       var burstStart = -1;       // 成功バースト開始時刻(ms)。-1は未発生
-      var flashStart = -1;       // 5ピクセル圏内に入った瞬間の「ピカー！！」閃光の開始時刻(ms)。-1は未発生
+      var flashStart = -1;       // 安定範囲内に入った瞬間の「ピカー！！」閃光の開始時刻(ms)。-1は未発生
       var spawnAcc = 0;
       // 真中心に入った瞬間の「ピクッ」演出
       var pikuStart = -1;        // ピクッ開始時刻(ms)
@@ -761,7 +765,7 @@
         tone(340, 220, 0.05, 0.03, "sine");
       }
       function sndPika() {
-        // 5ピクセル圏内に入った瞬間の「ピカー！！」に合わせた、明るく弾ける閃光音
+        // 安定範囲内に入った瞬間の「ピカー！！」に合わせた、明るく弾ける閃光音
         tone(1568, 2349, 0.16, 0.13, "triangle");
         tone(2093, 3136, 0.22, 0.09, "sine", 0.03);
         tone(1047, 1568, 0.10, 0.06, "sine");
@@ -1235,7 +1239,7 @@
           var off = Math.sqrt(dxv * dxv + dzv * dzv);
           var inContact = ddy > R * 1.45 && ddy < R * 2.15 && dist < R * 2 + 14 && up.fallT <= 0;
           if (!inContact) return;
-          var cup = 5.0; // フェルトが噛んで安定するのは真中心の約5ピクセル以内だけ
+          var cup = stableCup(); // フェルトが噛んで安定するのは真中心のコート別範囲内だけ（芝5px／クレー4px／ハード3px）
           if (off < cup) {
             // 噛み範囲内：中心へそっと寄るだけ。ほぼ完璧に中心に置けたときだけ止まれる
             up.vx += ((-dxv * 2.0) - up.vx) * Math.min(1, 10 * dt);
@@ -1244,7 +1248,7 @@
             up.av *= Math.max(0, 1 - 9.0 * dt);
             lo.vx *= Math.max(0, 1 - 6.0 * dt); // 土台はその場に留める
           } else {
-            // 約5ピクセルを超えてずれていれば、ずれた方向へそのまま転がり始める。
+            // 安定範囲を超えてずれていれば、ずれた方向へそのまま転がり始める。
             // ずれが大きいほど速く、育つほど加速する。
             var over = off - cup;
             var spd = Math.min(1200, 30 + over * 9.0 + over * over * 0.08);
@@ -1330,7 +1334,7 @@
       }
       function triggerPiku(now) {
         pikuStart = now;
-        flashStart = now; // 5ピクセル圏内に入った瞬間、ピカー！！と閃光を放つ
+        flashStart = now; // 安定範囲内に入った瞬間、ピカー！！と閃光を放つ
         centerPulse = 1;
         // 中心へ向かう画面方向（主に小さな沈みの向きの参考）
         var mx = -contactPt.dx, my = -contactPt.dz * DEPTH_Y;
@@ -1356,11 +1360,11 @@
         if (typeof now !== "number") now = performance.now();
         computeContact();
         updateCrowdTrend(dt);
-        // 「ピカー！！」判定：安定範囲（ずれ約5px以内）に入った瞬間だけ閃光を放つ。
+        // 「ピカー！！」判定：安定範囲（コートごと：芝5px／クレー4px／ハード3px）に入った瞬間だけ閃光を放つ。
         // 一度入ったら、少し外へ出るまでは再発しない（チカチカさせない）。
-        var centeredNow = contactPt.touching && contactPt.off < 5.0 && state === "playing";
+        var centeredNow = contactPt.touching && contactPt.off < stableCup() && state === "playing";
         if (centeredNow && !wasCentered) { wasCentered = true; triggerPiku(now); }
-        if (!centeredNow && contactPt.off > 9) wasCentered = false;
+        if (!centeredNow && contactPt.off > stableCup() + 4) wasCentered = false;
         centerPulse *= Math.exp(-dt * 5.5);
         if (centerPulse < 0.01) centerPulse = 0;
         // ピクッの描画量：小さな沈み（最大約1.7px）＋微かな震え（0.7px以下、約0.4秒）
@@ -2088,7 +2092,7 @@
             burstStart = -1;
           }
         }
-        // 5ピクセル圏内に入った瞬間の「ピカー！！」閃光：
+        // 安定範囲内に入った瞬間の「ピカー！！」閃光：
         // 接点から白金の閃光が一気に広がり、鋭い光条と広がる輪が弾けてすぐ消える
         if (flashStart >= 0) {
           var ft = (now - flashStart) / 1000;
