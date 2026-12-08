@@ -48,7 +48,7 @@
           --btn-edge: #3c5f43;
         }
       }
-      html, body { margin: 0; padding: 0; }
+      html, body { margin: 0; padding: 0; overscroll-behavior: none; }
       body {
         font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif;
         background: linear-gradient(180deg, var(--bg-top), var(--bg-bottom));
@@ -2086,6 +2086,7 @@
             if (sec !== lastTickSecond && sec >= 1 && stillTime < NEED_STILL) { lastTickSecond = sec; sndTick(); }
             if (stillTime >= NEED_STILL) {
               state = "clear";
+              unlockScroll(); // 成功したら画面の固定を解除する
               finalTime = elapsed;
               var isBest = best === null || finalTime < best;
               if (isBest) { best = finalTime; bests[courtIndex] = finalTime; saveBests(); }
@@ -2122,6 +2123,39 @@
         requestAnimationFrame(frame);
       }
 
+      // ===== 画面スクロールの固定 =====
+      // ボールをつかんだら、プレイが終わるまでページ全体のスクロールを止める。
+      // スマホではドラッグ中にブラウザのバーが出入りしたり画面が
+      // バウンスしたりして、ページが上下に動いてしまうため、
+      // つかんだ瞬間に body を固定し、リセット／成功時に元の位置へ戻す。
+      var scrollLocked = false, savedScrollY = 0;
+      function lockScroll() {
+        if (scrollLocked) return;
+        scrollLocked = true;
+        savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        var bs = document.body.style;
+        bs.position = "fixed";
+        bs.top = (-savedScrollY) + "px";
+        bs.left = "0";
+        bs.right = "0";
+        bs.width = "100%";
+      }
+      function unlockScroll() {
+        if (!scrollLocked) return;
+        scrollLocked = false;
+        var bs = document.body.style;
+        bs.position = "";
+        bs.top = "";
+        bs.left = "";
+        bs.right = "";
+        bs.width = "";
+        window.scrollTo(0, savedScrollY);
+      }
+      // touch-action が効かない環境でも、つかみ中はタッチ移動で画面が動かないようにする
+      document.addEventListener("touchmove", function (e) {
+        if (scrollLocked) e.preventDefault();
+      }, { passive: false });
+
       // ===== 入力 =====
       function toWorld(e) {
         var rect = canvas.getBoundingClientRect();
@@ -2144,6 +2178,7 @@
         }
         if (!target) return;
         e.preventDefault();
+        lockScroll(); // ボールを動かし始めたら画面を固定する
         try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
         grabbed = target;
         grabbed.fallT = 0;
@@ -2176,6 +2211,8 @@
         if (!grabbed) return;
         grabbed = null;
         pointer.down = false;
+        // 画面の固定はプレイ中ずっと続ける（ボールを離して静止を待つ間も
+        // 画面が上下しないように）。解除はリセット時と成功時に行う。
         if (state === "playing") {
           msgEl.textContent = "Released! Will it stay? Watch the glow - touch a ball to steady it.";
           sndRelease();
@@ -2189,6 +2226,7 @@
         resetBalls();
         state = "ready";
         grabbed = null; pointer.down = false;
+        unlockScroll();
         elapsed = 0; finalTime = 0; stillTime = 0; lastTickSecond = -1; acc = 0;
         glowLevel = 0; glowHeat = 0; glowParticles = []; burstParticles = []; burstStart = -1; flashStart = -1; spawnAcc = 0;
         pikuStart = -1; centerPulse = 0; wasCentered = false; pikuParticles = []; drawPiku.x = 0; drawPiku.y = 0; drawPiku.s = 0;
